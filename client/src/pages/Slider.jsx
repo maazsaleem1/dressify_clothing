@@ -4,8 +4,10 @@ import { getSliders, createSlider, updateSlider, deleteSlider, reorderSliders, g
 import { showSuccess, showError } from '../utils/toast';
 import ImageUpload from '../components/ImageUpload';
 import { CardShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const Slider = () => {
+  const confirm = useConfirm();
   const [sliders, setSliders] = useState([]);
   const [inventory, setInventory] = useState([]);
   const [brands, setBrands] = useState([]);
@@ -120,9 +122,14 @@ const Slider = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this slider?')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Delete this slider?',
+      description: 'This homepage slide will be removed.',
+      confirmLabel: 'Delete slider',
+      variant: 'danger'
+    });
+    if (!ok) return;
+
     setDeleting(id);
     try {
       await deleteSlider(id);

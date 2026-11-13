@@ -4,6 +4,7 @@ import { getInventory, getBrands, getCategories, createInventoryItem, updateInve
 import ImageUpload from '../components/ImageUpload';
 import { showSuccess, showError } from '../utils/toast';
 import { TableRowShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const STAFF_MEMBERS = ['Almas', 'Shahzad'];
 const STOCK_ADJUST_REASONS = [
@@ -16,6 +17,7 @@ const STOCK_ADJUST_REASONS = [
 ];
 
 const Inventory = () => {
+  const confirm = useConfirm();
   const [inventory, setInventory] = useState([]);
   const [brands, setBrands] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -696,9 +698,13 @@ const Inventory = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this item?')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Delete this product?',
+      description: 'This inventory item will be removed. This cannot be undone.',
+      confirmLabel: 'Delete product',
+      variant: 'danger'
+    });
+    if (!ok) return;
 
     setDeleting(id);
 
@@ -843,7 +849,13 @@ const Inventory = () => {
   };
 
   const handleDeleteProductExpense = async (expenseId) => {
-    if (!window.confirm('Delete this product expense? Cost per piece will be recalculated.')) return;
+    const ok = await confirm({
+      title: 'Delete product expense?',
+      description: 'Cost per piece will be recalculated after this expense is removed.',
+      confirmLabel: 'Delete expense',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       await deleteExpense(expenseId);
       showSuccess('Expense deleted');

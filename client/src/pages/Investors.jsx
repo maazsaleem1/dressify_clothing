@@ -23,6 +23,7 @@ import {
 } from '../services/api';
 import { showSuccess, showError } from '../utils/toast';
 import { ListItemShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const STAFF_MEMBERS = ['Almas', 'Shahzad'];
 
@@ -59,6 +60,7 @@ const Metric = ({ label, value, hint, tone = 'neutral' }) => {
 };
 
 const Investors = () => {
+  const confirm = useConfirm();
   const [investors, setInvestors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -149,7 +151,13 @@ const Investors = () => {
   };
 
   const handleDelete = async (inv) => {
-    if (!window.confirm(`Delete investor "${inv.name}"? Ledger entries stay unless you remove them separately.`)) return;
+    const ok = await confirm({
+      title: 'Delete this investor?',
+      description: `“${inv.name}” will be removed. Ledger entries stay unless you delete them separately.`,
+      confirmLabel: 'Delete investor',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       await deleteInvestor(inv.id || inv._id);
       showSuccess('Investor deleted');
@@ -217,7 +225,13 @@ const Investors = () => {
   };
 
   const handleDeleteLedger = async (entry) => {
-    if (!window.confirm('Delete this ledger entry?')) return;
+    const ok = await confirm({
+      title: 'Delete ledger entry?',
+      description: 'This capital / payout entry will be permanently removed.',
+      confirmLabel: 'Delete entry',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       await deleteInvestorLedgerEntry(entry.id || entry._id);
       showSuccess('Entry deleted');

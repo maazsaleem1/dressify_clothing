@@ -21,6 +21,7 @@ import {
   Bell
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useConfirm } from './ConfirmDialog';
 import { showSuccess, showError } from '../utils/toast';
 
 const navGroups = [
@@ -70,6 +71,7 @@ const Layout = ({ children }) => {
   const location = useLocation();
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
+  const confirm = useConfirm();
 
   useEffect(() => {
     const handleResize = () => {
@@ -86,14 +88,19 @@ const Layout = ({ children }) => {
   }, []);
 
   const handleLogout = async () => {
-    if (window.confirm('Are you sure you want to logout?')) {
-      try {
-        await logout();
-        showSuccess('Logged out successfully!');
-        navigate('/login');
-      } catch (error) {
-        showError('Error signing out. Please try again.');
-      }
+    const ok = await confirm({
+      title: 'Logout?',
+      description: 'You will need to sign in again to access the dashboard.',
+      confirmLabel: 'Logout',
+      variant: 'default'
+    });
+    if (!ok) return;
+    try {
+      await logout();
+      showSuccess('Logged out successfully!');
+      navigate('/login');
+    } catch (error) {
+      showError('Error signing out. Please try again.');
     }
   };
 

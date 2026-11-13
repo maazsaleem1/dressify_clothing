@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './contexts/AuthContext';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 import Login from './pages/Login';
@@ -21,6 +22,7 @@ import Reviews from './pages/Reviews';
 function App() {
   return (
     <AuthProvider>
+      <ConfirmProvider>
       <Router
         future={{
           v7_startTransition: true,
@@ -93,6 +95,7 @@ function App() {
           />
         </Routes>
     </Router>
+      </ConfirmProvider>
     </AuthProvider>
   );
 }

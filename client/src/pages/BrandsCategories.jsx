@@ -4,8 +4,10 @@ import { getBrands, getCategories, createBrand, createCategory, updateBrand, upd
 import { showSuccess, showError } from '../utils/toast';
 import ImageUpload from '../components/ImageUpload';
 import { CardShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const BrandsCategories = () => {
+  const confirm = useConfirm();
   const [brands, setBrands] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -136,23 +138,28 @@ const BrandsCategories = () => {
   };
 
   const handleDelete = async (id, type) => {
-    if (window.confirm(`Are you sure you want to delete this ${type}?`)) {
-      setDeleting(id);
-      try {
-        if (type === 'brand') {
-          await deleteBrand(id);
-          showSuccess('Brand deleted successfully!');
-        } else {
-          await deleteCategory(id);
-          showSuccess('Category deleted successfully!');
-        }
-        // Refresh data to get latest list
-        await fetchData();
-      } catch (error) {
-        showError(error.message || error.response?.data?.error || 'Error deleting item');
-      } finally {
-        setDeleting(null);
+    const ok = await confirm({
+      title: `Delete this ${type}?`,
+      description: `This ${type} will be permanently removed.`,
+      confirmLabel: `Delete ${type}`,
+      variant: 'danger'
+    });
+    if (!ok) return;
+
+    setDeleting(id);
+    try {
+      if (type === 'brand') {
+        await deleteBrand(id);
+        showSuccess('Brand deleted successfully!');
+      } else {
+        await deleteCategory(id);
+        showSuccess('Category deleted successfully!');
       }
+      await fetchData();
+    } catch (error) {
+      showError(error.message || error.response?.data?.error || 'Error deleting item');
+    } finally {
+      setDeleting(null);
     }
   };
 

@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Factory, ArrowRight } from 'lucide-react';
 import { getProductions, getCategories, getBrands, createProduction, updateProduction, moveToInventory, deleteProduction } from '../services/api';
+import { showSuccess, showError } from '../utils/toast';
 import { CardShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const Production = () => {
+  const confirm = useConfirm();
   const [productions, setProductions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
@@ -130,17 +133,23 @@ const Production = () => {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this production batch?')) {
-      setDeleting(id);
-      try {
-        await deleteProduction(id);
-        showSuccess('Production batch deleted successfully!');
-        fetchData();
-      } catch (error) {
-        showError(error.message || 'Error deleting production batch');
-      } finally {
-        setDeleting(null);
-      }
+    const ok = await confirm({
+      title: 'Delete production batch?',
+      description: 'This batch will be permanently removed.',
+      confirmLabel: 'Delete batch',
+      variant: 'danger'
+    });
+    if (!ok) return;
+
+    setDeleting(id);
+    try {
+      await deleteProduction(id);
+      showSuccess('Production batch deleted successfully!');
+      fetchData();
+    } catch (error) {
+      showError(error.message || 'Error deleting production batch');
+    } finally {
+      setDeleting(null);
     }
   };
 

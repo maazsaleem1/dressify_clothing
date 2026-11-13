@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Calendar, TrendingUp, DollarSign, Package, TrendingDown, ArrowUp, ArrowDown, CreditCard, AlertCircle, Receipt, X, ChevronDown, ChevronUp, ChevronRight } from 'lucide-react';
+import { Download, Calendar, TrendingUp, DollarSign, Package, TrendingDown, ArrowUp, ArrowDown, CreditCard, AlertCircle, Receipt, X, ChevronDown, ChevronUp, ChevronRight, Search, Users } from 'lucide-react';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { getSalesStats, getInventoryStats, getDashboardStats, getMonthlyProfitLoss, getSales, getInventory, getOnlineSalesStats, getCustomers, getPayments, getExpenses } from '../services/api';
 import { showInfo, showSuccess, showError } from '../utils/toast';
@@ -21,6 +21,18 @@ const formatSignedMoney = (n) => {
   const v = parseFloat(n) || 0;
   const sign = v > 0 ? '+' : v < 0 ? '−' : '';
   return `${sign}Rs. ${Math.abs(v).toLocaleString()}`;
+};
+
+const formatMoneyRs = (n) => `Rs. ${(parseFloat(n) || 0).toLocaleString()}`;
+
+const getCustomerInitial = (name) => {
+  const n = (name || '').trim();
+  return n ? n.charAt(0).toUpperCase() : '?';
+};
+
+const creditStatusBadgeClass = (status) => {
+  if (status === 'Partial') return 'bg-amber-50 text-amber-900 border-amber-200';
+  return 'bg-rose-50 text-rose-800 border-rose-200';
 };
 
 const Reports = () => {
@@ -58,6 +70,8 @@ const Reports = () => {
   const [monthDetailType, setMonthDetailType] = useState(null); // paid | sold | recovery | stock | expenses | profit
   const [partnerSharePct, setPartnerSharePct] = useState('0');
   const [showPaymentBreakdown, setShowPaymentBreakdown] = useState(false);
+  const [outstandingSearch, setOutstandingSearch] = useState('');
+  const [outstandingStatusFilter, setOutstandingStatusFilter] = useState(''); // '' | Partial | Unpaid
 
   // Load data once on mount; refetch only when user clicks Apply
   useEffect(() => {
@@ -712,6 +726,56 @@ const Reports = () => {
     { name: 'Cash Received', value: salesStats?.cashReceived || 0 },
     { name: 'Credit Given', value: salesStats?.creditGiven || 0 }
   ];
+
+  const getDaysOutstanding = (saleDate) => {
+    const d = toDateValue(saleDate);
+    if (!d) return null;
+    return Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+  };
+
+  const filteredOutstandingCredits = outstandingCredits.filter((sale) => {
+    if (outstandingStatusFilter && (sale.paymentStatus || '') !== outstandingStatusFilter) {
+      return false;
+    }
+    const q = outstandingSearch.trim().toLowerCase();
+    if (!q) return true;
+    const customer = sale.customerDetails || sale.customer;
+    const hay = [
+      sale.invoiceNumber,
+      customer?.name,
+      customer?.shopName,
+      customer?.contact,
+      customer?.phone,
+      sale.addedBy,
+      sale.giftTo
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  const outstandingSummary = {
+    totalDue: filteredOutstandingCredits.reduce(
+      (sum, sale) => sum + (parseFloat(sale.remainingAmount) || 0),
+      0
+    ),
+    billed: filteredOutstandingCredits.reduce(
+      (sum, sale) => sum + (parseFloat(sale.totalAmount) || 0),
+      0
+    ),
+    collected: filteredOutstandingCredits.reduce(
+      (sum, sale) => sum + (parseFloat(sale.paidAmount) || 0),
+      0
+    ),
+    unpaidCount: filteredOutstandingCredits.filter((s) => s.paymentStatus === 'Unpaid').length,
+    partialCount: filteredOutstandingCredits.filter((s) => s.paymentStatus === 'Partial').length,
+    customerCount: new Set(
+      filteredOutstandingCredits
+        .map((s) => s.customerId || s.customer?.id || s.customer?._id || s.customerDetails?.id)
+        .filter(Boolean)
+    ).size
+  };
 
   // Payment report aggregates (from payments collection: initial + recovery)
   const getPaymentDateKey = (p) => {
@@ -1536,130 +1600,311 @@ const Reports = () => {
 
       {/* Outstanding Credit Details */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-soft overflow-hidden animate-fade-in-delay">
-        <div className="px-4 sm:px-6 py-5 border-b border-neutral-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-gradient-to-br from-amber-50/50 to-white">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-              <CreditCard size={20} />
-            </span>
-            <div>
-              <h3 className="text-lg font-bold text-ink tracking-tight">Outstanding Credit</h3>
-              <p className="text-sm text-ink-muted">Paise lene hain — unpaid / partial sales</p>
+        <div className="px-4 sm:px-6 py-5 border-b border-neutral-100 bg-gradient-to-br from-amber-50/40 via-white to-white">
+          <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-11 h-11 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <CreditCard size={20} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-ink tracking-tight">Outstanding Credit</h3>
+                <p className="text-sm text-ink-muted">Paise lene hain — unpaid / partial invoices</p>
+              </div>
+            </div>
+            <div className="lg:text-right">
+              <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wide">Total due</p>
+              <p className="text-2xl sm:text-3xl font-bold text-amber-800 tabular-nums tracking-tight">
+                {formatMoneyRs(outstandingSummary.totalDue)}
+              </p>
+              <p className="text-xs text-ink-muted mt-1">
+                {filteredOutstandingCredits.length} of {outstandingCredits.length} invoices · {outstandingSummary.customerCount} customers
+              </p>
             </div>
           </div>
-          <div className="sm:text-right">
-            <p className="text-2xl font-bold text-amber-800 tabular-nums">
-              Rs. {(outstandingCredits.reduce((sum, sale) => sum + (parseFloat(sale.remainingAmount) || 0), 0)).toLocaleString()}
-            </p>
-            <p className="text-xs text-ink-muted mt-1">
-              {outstandingCredits.length} pending · {new Set(outstandingCredits.map(s => s.customerId || s.customer?.id || s.customer?._id).filter(Boolean)).size} customers
-            </p>
-          </div>
+
+          {outstandingCredits.length > 0 && (
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="rounded-xl border border-neutral-200/90 bg-white px-3.5 py-3">
+                <p className="text-[11px] text-ink-muted">Billed</p>
+                <p className="text-sm font-bold text-ink tabular-nums mt-0.5">{formatMoneyRs(outstandingSummary.billed)}</p>
+              </div>
+              <div className="rounded-xl border border-neutral-200/90 bg-white px-3.5 py-3">
+                <p className="text-[11px] text-ink-muted">Collected</p>
+                <p className="text-sm font-bold text-emerald-700 tabular-nums mt-0.5">{formatMoneyRs(outstandingSummary.collected)}</p>
+              </div>
+              <div className="rounded-xl border border-neutral-200/90 bg-white px-3.5 py-3">
+                <p className="text-[11px] text-ink-muted">Partial</p>
+                <p className="text-sm font-bold text-amber-800 tabular-nums mt-0.5">{outstandingSummary.partialCount}</p>
+              </div>
+              <div className="rounded-xl border border-neutral-200/90 bg-white px-3.5 py-3">
+                <p className="text-[11px] text-ink-muted">Unpaid</p>
+                <p className="text-sm font-bold text-rose-700 tabular-nums mt-0.5">{outstandingSummary.unpaidCount}</p>
+              </div>
+            </div>
+          )}
         </div>
 
+        {outstandingCredits.length > 0 && (
+          <div className="px-4 sm:px-6 py-3.5 border-b border-neutral-100 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between bg-neutral-50/40">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint pointer-events-none" />
+              <input
+                type="search"
+                value={outstandingSearch}
+                onChange={(e) => setOutstandingSearch(e.target.value)}
+                placeholder="Search invoice, customer, shop, staff…"
+                className="w-full pl-9 pr-3 py-2.5 bg-white border border-neutral-200 rounded-xl text-sm text-ink placeholder:text-ink-faint outline-none focus:ring-2 focus:ring-neutral-900/10"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { value: '', label: 'All' },
+                { value: 'Partial', label: 'Partial' },
+                { value: 'Unpaid', label: 'Unpaid' }
+              ].map((opt) => (
+                <button
+                  key={opt.value || 'all'}
+                  type="button"
+                  onClick={() => setOutstandingStatusFilter(opt.value)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    outstandingStatusFilter === opt.value
+                      ? 'bg-ink text-white border-ink'
+                      : 'bg-white text-ink-muted border-neutral-200 hover:bg-neutral-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="p-4 sm:p-6">
-        {outstandingCredits.length === 0 ? (
+          {outstandingCredits.length === 0 ? (
             <div className="text-center py-12 rounded-2xl border border-dashed border-neutral-200 bg-neutral-50/50">
               <CreditCard className="mx-auto text-ink-faint mb-3" size={40} />
               <p className="text-ink font-medium">No outstanding credit</p>
-              <p className="text-sm text-ink-muted mt-1">All sales fully paid</p>
-          </div>
-        ) : (
-            <div className="overflow-x-auto rounded-xl border border-neutral-100">
-            <table className="w-full">
-                <thead className="bg-neutral-50 border-b border-neutral-100">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Invoice</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Customer</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Date</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Total</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Paid</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Remaining</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Status</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Added By</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-100">
-                {outstandingCredits.map((sale) => {
+              <p className="text-sm text-ink-muted mt-1">All sales fully collected</p>
+            </div>
+          ) : filteredOutstandingCredits.length === 0 ? (
+            <div className="text-center py-12 rounded-2xl border border-dashed border-neutral-200 bg-neutral-50/50">
+              <Users className="mx-auto text-ink-faint mb-3" size={36} />
+              <p className="text-ink font-medium">No matches</p>
+              <p className="text-sm text-ink-muted mt-1">Try another search or status filter</p>
+            </div>
+          ) : (
+            <>
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-3">
+                {filteredOutstandingCredits.map((sale) => {
                   const remaining = parseFloat(sale.remainingAmount) || 0;
                   const total = parseFloat(sale.totalAmount) || 0;
                   const paid = parseFloat(sale.paidAmount) || 0;
-                  const paymentPercentage = total > 0 ? ((paid / total) * 100).toFixed(0) : 0;
+                  const paidPct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
                   const customer = sale.customerDetails || sale.customer;
-                  const customerName = customer?.name || 'Walk-in Customer';
-                  const customerContact = customer?.contact || customer?.phone || customer?.mobile || 'N/A';
+                  const customerName = formatDisplayName(customer?.name || 'Walk-in');
+                  const shopName = customer?.shopName ? formatDisplayName(customer.shopName) : '';
+                  const days = getDaysOutstanding(sale.saleDate);
+                  const hasFree = sale.items?.some((it) => it.isFree);
 
                   return (
-                    <tr key={sale.id || sale._id} className="hover:bg-orange-50/30 transition-colors">
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span className="font-semibold text-gray-900">{sale.invoiceNumber || sale.id?.slice(-8) || 'N/A'}</span>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div>
-                          <span className="text-gray-800 font-medium block">{customerName}</span>
-                          <p className="text-xs text-gray-500 mt-0.5">{customerContact}</p>
+                    <div
+                      key={sale.id || sale._id}
+                      className="rounded-2xl border border-neutral-200/90 bg-white p-4 space-y-3 shadow-soft"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-ink text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                            {getCustomerInitial(customerName)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-ink truncate">{customerName}</p>
+                            <p className="text-[11px] text-ink-muted truncate mt-0.5">
+                              {sale.invoiceNumber}
+                              {shopName ? ` · ${shopName}` : ''}
+                            </p>
+                          </div>
                         </div>
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span className="text-gray-700">{formatDate(sale.saleDate)}</span>
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span className="font-medium text-gray-900">Rs. {total.toLocaleString()}</span>
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span className="font-medium text-green-600">Rs. {paid.toLocaleString()}</span>
-                        <p className="text-xs text-gray-500 mt-0.5">{paymentPercentage}% paid</p>
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span className="font-bold text-orange-600 text-lg">Rs. {remaining.toLocaleString()}</span>
-                      </td>
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${sale.paymentStatus === 'Partial'
-                          ? 'bg-yellow-100 text-yellow-800 border border-yellow-300'
-                          : 'bg-red-100 text-red-800 border border-red-300'
-                          }`}>
-                          {sale.paymentStatus === 'Partial' ? (
-                            <span className="flex items-center gap-1">
-                              <AlertCircle size={12} />
-                              Partial
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-1">
-                              <AlertCircle size={12} />
-                              Unpaid
-                            </span>
-                          )}
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 ${creditStatusBadgeClass(sale.paymentStatus)}`}>
+                          <AlertCircle size={11} />
+                          {sale.paymentStatus || 'Unpaid'}
                         </span>
-                      </td>
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          {sale.addedBy ? (
-                            <span className="px-2 py-1 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
-                              {sale.addedBy}
+                      </div>
+
+                      <div className="rounded-xl bg-neutral-50 border border-neutral-100 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-base font-bold text-amber-800 tabular-nums">{formatMoneyRs(remaining)}</p>
+                          <p className="text-xs text-ink-muted tabular-nums">{paidPct}% collected</p>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-neutral-200/80 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${paidPct >= 100 ? 'bg-emerald-500' : paidPct > 0 ? 'bg-amber-500' : 'bg-neutral-300'}`}
+                            style={{ width: `${paidPct}%` }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div>
+                            <p className="text-ink-muted">Billed</p>
+                            <p className="font-semibold text-ink tabular-nums mt-0.5">{formatMoneyRs(total)}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-ink-muted">Paid</p>
+                            <p className="font-semibold text-emerald-700 tabular-nums mt-0.5">{formatMoneyRs(paid)}</p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+                        <span>
+                          {formatDate(sale.saleDate)}
+                          {days != null ? ` · ${days}d open` : ''}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {hasFree && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-100 text-violet-800 border border-violet-200">
+                              Free / gift
                             </span>
-                          ) : (
-                            <span className="text-gray-400 text-sm">—</span>
                           )}
-                        </td>
-                    </tr>
+                          {sale.addedBy && (
+                            <span className="px-2 py-0.5 rounded-md bg-neutral-100 text-ink font-medium">{sale.addedBy}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-              <tfoot className="bg-gradient-to-r from-orange-50 to-amber-50 border-t-2 border-orange-200">
-                <tr>
-                    <td colSpan="6" className="px-4 py-4 text-right font-bold text-gray-700">
-                    Total Outstanding (Paise Lene Hain):
-                  </td>
-                  <td className="px-4 py-4 whitespace-nowrap">
-                    <span className="font-bold text-orange-700 text-xl">
-                      Rs. {(outstandingCredits.reduce((sum, sale) => sum + (parseFloat(sale.remainingAmount) || 0), 0)).toLocaleString()}
-                    </span>
-                  </td>
-                  <td className="px-4 py-4"></td>
-                    <td className="px-4 py-4"></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        )}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-neutral-200">
+                <table className="w-full text-sm min-w-[920px]">
+                  <thead className="bg-neutral-50 border-b border-neutral-100">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Customer</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Invoice</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Date</th>
+                      <th className="px-4 py-3 text-right text-xs font-medium text-ink-muted">Billed</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Collected</th>
+                      <th className="px-4 py-3 text-right text-xs font-medium text-ink-muted">Due</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Status</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-ink-muted">Staff</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-50">
+                    {filteredOutstandingCredits.map((sale) => {
+                      const remaining = parseFloat(sale.remainingAmount) || 0;
+                      const total = parseFloat(sale.totalAmount) || 0;
+                      const paid = parseFloat(sale.paidAmount) || 0;
+                      const paidPct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
+                      const customer = sale.customerDetails || sale.customer;
+                      const customerName = formatDisplayName(customer?.name || 'Walk-in');
+                      const shopName = customer?.shopName ? formatDisplayName(customer.shopName) : '';
+                      const contact = customer?.contact || customer?.phone || customer?.mobile || '';
+                      const days = getDaysOutstanding(sale.saleDate);
+                      const hasFree = sale.items?.some((it) => it.isFree);
+                      const ageTone =
+                        days == null
+                          ? 'text-ink-muted'
+                          : days > 30
+                            ? 'text-rose-700'
+                            : days > 14
+                              ? 'text-amber-800'
+                              : 'text-ink-muted';
+
+                      return (
+                        <tr key={sale.id || sale._id} className="hover:bg-neutral-50/80 transition-colors">
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-full bg-ink text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
+                                {getCustomerInitial(customerName)}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="font-semibold text-ink truncate">{customerName}</p>
+                                <p className="text-[11px] text-ink-muted truncate mt-0.5">
+                                  {shopName || contact || '—'}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="font-medium text-ink tabular-nums">{sale.invoiceNumber || '—'}</p>
+                            {hasFree && (
+                              <span className="inline-flex mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-violet-100 text-violet-800 border border-violet-200">
+                                Free / gift
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <p className="text-ink">{formatDate(sale.saleDate)}</p>
+                            {days != null && (
+                              <p className={`text-[11px] mt-0.5 tabular-nums ${ageTone}`}>
+                                {days === 0 ? 'Today' : `${days}d open`}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
+                            {formatMoneyRs(total)}
+                          </td>
+                          <td className="px-4 py-3.5 min-w-[130px]">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="text-emerald-700 font-medium tabular-nums">{formatMoneyRs(paid)}</span>
+                                <span className="text-ink-muted tabular-nums">{paidPct}%</span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-neutral-100 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${paidPct > 0 ? 'bg-amber-500' : 'bg-neutral-300'}`}
+                                  style={{ width: `${paidPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                            <span className="font-bold text-amber-800 tabular-nums">{formatMoneyRs(remaining)}</span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${creditStatusBadgeClass(sale.paymentStatus)}`}>
+                              <AlertCircle size={11} />
+                              {sale.paymentStatus || 'Unpaid'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {sale.addedBy ? (
+                              <span className="inline-flex px-2 py-1 rounded-lg text-xs font-medium bg-neutral-50 text-ink border border-neutral-200">
+                                {sale.addedBy}
+                              </span>
+                            ) : (
+                              <span className="text-ink-faint">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-amber-50/60 border-t border-amber-100">
+                    <tr>
+                      <td colSpan={5} className="px-4 py-3.5 text-right text-sm font-semibold text-ink">
+                        Total outstanding
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <span className="text-lg font-bold text-amber-800 tabular-nums">
+                          {formatMoneyRs(outstandingSummary.totalDue)}
+                        </span>
+                      </td>
+                      <td colSpan={2} className="px-4 py-3.5 text-xs text-ink-muted">
+                        {outstandingSummary.partialCount} partial · {outstandingSummary.unpaidCount} unpaid
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div className="md:hidden mt-4 rounded-xl border border-amber-100 bg-amber-50/70 px-4 py-3 flex items-center justify-between gap-3">
+                <p className="text-xs font-medium text-amber-900">Total outstanding</p>
+                <p className="text-base font-bold text-amber-800 tabular-nums">{formatMoneyRs(outstandingSummary.totalDue)}</p>
+              </div>
+            </>
+          )}
         </div>
       </div>
 

@@ -3,8 +3,10 @@ import { Plus, Search, Edit2, Trash2, DollarSign, ChevronLeft, ChevronRight, Che
 import { getExpenses, createExpensesBatch, updateExpense, deleteExpense, getInventory } from '../services/api';
 import { showSuccess, showError } from '../utils/toast';
 import { ListItemShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const Expenses = () => {
+  const confirm = useConfirm();
   const [expenses, setExpenses] = useState([]);
   const [inventoryList, setInventoryList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -413,9 +415,13 @@ const Expenses = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this expense?')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Delete this expense?',
+      description: 'This expense entry will be permanently removed.',
+      confirmLabel: 'Delete expense',
+      variant: 'danger'
+    });
+    if (!ok) return;
 
     setDeleting(id);
     try {

@@ -3,8 +3,10 @@ import { Plus, Search, Edit2, Trash2, Users, Eye, Phone, MapPin, ChevronLeft, Ch
 import { getCustomers, getCustomer, createCustomer, updateCustomer, deleteCustomer } from '../services/api';
 import { showSuccess, showError } from '../utils/toast';
 import { ListItemShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const Customers = () => {
+  const confirm = useConfirm();
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -81,17 +83,23 @@ const Customers = () => {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this customer?')) {
-      setDeleting(id);
-      try {
-        await deleteCustomer(id);
-        showSuccess('Customer deleted successfully!');
-        fetchCustomers();
-      } catch (error) {
-        showError(error.response?.data?.error || 'Error deleting customer');
-      } finally {
-        setDeleting(null);
-      }
+    const ok = await confirm({
+      title: 'Delete this customer?',
+      description: 'Customer record will be removed. Existing sales stay linked by ID.',
+      confirmLabel: 'Delete customer',
+      variant: 'danger'
+    });
+    if (!ok) return;
+
+    setDeleting(id);
+    try {
+      await deleteCustomer(id);
+      showSuccess('Customer deleted successfully!');
+      fetchCustomers();
+    } catch (error) {
+      showError(error.response?.data?.error || 'Error deleting customer');
+    } finally {
+      setDeleting(null);
     }
   };
 

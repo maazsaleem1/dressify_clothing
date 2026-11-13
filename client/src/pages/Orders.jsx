@@ -4,8 +4,10 @@ import { getOrders, updateOrderStatus, getOrder } from '../services/api';
 import { sendOrderConfirmationEmail, getOrderCostBreakdown } from '../services/emailService';
 import { showSuccess, showError, showInfo } from '../utils/toast';
 import { TableRowShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const Orders = () => {
+  const confirm = useConfirm();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(null);
@@ -43,9 +45,13 @@ const Orders = () => {
   };
 
   const handleStatusUpdate = async (orderId, newStatus) => {
-    if (!window.confirm(`Change order status to "${newStatus}"?`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Update order status?',
+      description: `Status will change to “${newStatus}”.`,
+      confirmLabel: `Set ${newStatus}`,
+      variant: 'warning'
+    });
+    if (!ok) return;
 
     setUpdating(orderId);
     try {
@@ -69,13 +75,17 @@ const Orders = () => {
       return;
     }
 
-    if (!window.confirm(`Send order confirmation email to ${order.customer.email}?`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Send confirmation email?',
+      description: `Email will be sent to ${order.customer.email}.`,
+      confirmLabel: 'Send email',
+      variant: 'default'
+    });
+    if (!ok) return;
 
     setSendingEmail(order.id || order._id);
     try {
-      const result = await sendOrderConfirmationEmail(order);
+      await sendOrderConfirmationEmail(order);
       showSuccess('Order confirmation email sent successfully!');
     } catch (error) {
       showError(error.message || 'Failed to send email. Please try again.');

@@ -5,6 +5,7 @@ import autoTable from 'jspdf-autotable';
 import { getSales, getCustomers, getInventory, createSale, updateSale, addItemsToSale, addPayment, updateSalePayment, deleteSalePayment, deleteSale, createCustomer } from '../services/api';
 import { showSuccess, showError } from '../utils/toast';
 import { ListItemShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const STAFF_MEMBERS = ['Almas', 'Shahzad'];
 
@@ -143,6 +144,7 @@ const resolveAgainstProduct = (sale, lineIndexStr) => {
 };
 
 const Sales = () => {
+    const confirm = useConfirm();
     const [sales, setSales] = useState([]);
     const [customers, setCustomers] = useState([]);
     const [inventory, setInventory] = useState([]);
@@ -158,6 +160,8 @@ const Sales = () => {
     const [deletingPaymentKey, setDeletingPaymentKey] = useState(null);
     const [showDeletePaymentModal, setShowDeletePaymentModal] = useState(false);
     const [paymentToDelete, setPaymentToDelete] = useState(null);
+    const [showDeleteSaleModal, setShowDeleteSaleModal] = useState(false);
+    const [saleToDelete, setSaleToDelete] = useState(null);
     const [showCustomerModal, setShowCustomerModal] = useState(false);
     const [paymentHistoryFilter, setPaymentHistoryFilter] = useState('All'); // For filtering payment history in sale details
     const [editingSale, setEditingSale] = useState(null);
@@ -176,14 +180,16 @@ const Sales = () => {
         paidAmount: '',
         saleType: 'Cash',
         notes: '',
-        addedBy: ''
+        addedBy: '',
+        giftTo: '' // who received free/gift pieces (partner/friend/family)
     });
 
     const [currentItem, setCurrentItem] = useState({
         inventory: '',
         size: '',
         quantity: '',
-        unitPrice: ''
+        unitPrice: '',
+        isFree: false // complimentary / gift line — rate 0, stock still deducts
     });
 
     const [paymentData, setPaymentData] = useState({
@@ -310,7 +316,8 @@ const Sales = () => {
             paidAmount: '',
             saleType: 'Cash',
             notes: '',
-            addedBy: ''
+            addedBy: '',
+            giftTo: ''
         });
         setNewCustomerData({
             name: '',
@@ -323,7 +330,8 @@ const Sales = () => {
             inventory: '',
             size: '',
             quantity: '',
-            unitPrice: ''
+            unitPrice: '',
+            isFree: false
         });
         setEditingSale(null);
     };
@@ -343,11 +351,13 @@ const Sales = () => {
                     inventoryCostPrice: item.inventoryCostPrice,
                     profitPerUnit: item.profitPerUnit,
                     totalProfit: item.totalProfit,
-                addedToSaleAt: item.addedToSaleAt ?? null
+                    isFree: !!item.isFree,
+                    addedToSaleAt: item.addedToSaleAt ?? null
             })) || [],
             paidAmount: sale.paidAmount || '',
             saleType: sale.saleType || 'Cash',
-            notes: sale.notes || ''
+            notes: sale.notes || '',
+            giftTo: sale.giftTo || ''
         });
         setShowSaleModal(true);
     };
@@ -363,16 +373,26 @@ const Sales = () => {
                     const preferred =
                         sizes.find((s) => (parseFloat(s.quantity) || 0) > 0) || sizes[0];
                     updated.size = preferred?.size || '';
-                    updated.unitPrice = selectedInventory.sellingPrice ?? '';
+                    updated.unitPrice = updated.isFree ? '0' : (selectedInventory.sellingPrice ?? '');
                 } else {
-                updated.size = '';
-                    updated.unitPrice = '';
+                    updated.size = '';
+                    updated.unitPrice = updated.isFree ? '0' : '';
                 }
             }
 
-            if (field === 'quantity' || field === 'unitPrice') {
+            if (field === 'isFree') {
+                if (value) {
+                    updated.unitPrice = '0';
+                } else if (updated.inventory) {
+                    const selectedInventory = inventory.find(inv => (inv.id || inv._id) === updated.inventory);
+                    updated.unitPrice = selectedInventory?.sellingPrice ?? '';
+                }
+            }
+
+            if (field === 'quantity' || field === 'unitPrice' || field === 'isFree') {
                 const qty = parseFloat(updated.quantity) || 0;
-                const price = parseFloat(updated.unitPrice) || 0;
+                const price = updated.isFree ? 0 : (parseFloat(updated.unitPrice) || 0);
+                if (updated.isFree) updated.unitPrice = '0';
                 updated.totalPrice = qty * price;
             }
 
@@ -385,9 +405,14 @@ const Sales = () => {
             const newItems = [...prev.items];
             newItems[index] = { ...newItems[index], [field]: value };
 
-            if (field === 'quantity' || field === 'unitPrice') {
+            if (field === 'isFree' && value) {
+                newItems[index].unitPrice = 0;
+            }
+
+            if (field === 'quantity' || field === 'unitPrice' || field === 'isFree') {
                 const qty = parseFloat(newItems[index].quantity) || 0;
-                const price = parseFloat(newItems[index].unitPrice) || 0;
+                const price = newItems[index].isFree ? 0 : (parseFloat(newItems[index].unitPrice) || 0);
+                if (newItems[index].isFree) newItems[index].unitPrice = 0;
                 newItems[index].totalPrice = qty * price;
             }
 
@@ -396,8 +421,13 @@ const Sales = () => {
     };
 
     const handleAddItem = () => {
-        if (!currentItem.inventory || !currentItem.size || !currentItem.quantity || !currentItem.unitPrice) {
-            showError('Please fill all item fields');
+        const isFree = !!currentItem.isFree;
+        if (!currentItem.inventory || !currentItem.size || !currentItem.quantity) {
+            showError('Please fill product, size and qty');
+            return;
+        }
+        if (!isFree && (currentItem.unitPrice === '' || currentItem.unitPrice == null)) {
+            showError('Please enter rate (or mark as Free / gift)');
             return;
         }
 
@@ -408,7 +438,11 @@ const Sales = () => {
         }
 
         const qty = parseFloat(currentItem.quantity) || 0;
-        const price = parseFloat(currentItem.unitPrice) || 0;
+        const price = isFree ? 0 : (parseFloat(currentItem.unitPrice) || 0);
+        if (!(qty > 0)) {
+            showError('Quantity must be greater than 0');
+            return;
+        }
         const costPrice = selectedInventory.costPerUnit || 0;
         const profitPerUnit = price - costPrice;
         const totalProfit = profitPerUnit * qty;
@@ -424,19 +458,23 @@ const Sales = () => {
             inventoryCostPrice: costPrice,
             profitPerUnit,
             totalProfit,
+            isFree,
             addedToSaleAt: new Date()
         };
 
         setSaleFormData(prev => ({
             ...prev,
-            items: [...prev.items, newItem]
+            items: [...prev.items, newItem],
+            // If whole bill becomes complimentary-heavy, keep type hint
+            saleType: isFree && prev.items.every((it) => it.isFree) ? (prev.saleType === 'Cash' ? 'Complimentary' : prev.saleType) : prev.saleType
         }));
 
         setCurrentItem({
             inventory: '',
             size: '',
             quantity: '',
-            unitPrice: ''
+            unitPrice: '',
+            isFree: false
         });
     };
 
@@ -462,6 +500,12 @@ const Sales = () => {
             return;
         }
 
+        const hasFreeItems = saleFormData.items.some((it) => it.isFree);
+        if (hasFreeItems && !(saleFormData.giftTo || '').trim()) {
+            showError('Free / gift pieces ke liye likhein kisne liye (partner / friend / family)');
+            return;
+        }
+
         const itemsTotal = getSaleItemsTotal();
         const paidNow = saleFormData.paidAmount === '' ? 0 : parseFloat(saleFormData.paidAmount) || 0;
         if (paidNow < 0) {
@@ -475,15 +519,25 @@ const Sales = () => {
 
         setSaving(true);
         try {
+            const allFree = hasFreeItems && saleFormData.items.every((it) => it.isFree);
             const saleDataToSubmit = {
                 ...saleFormData,
                 paidAmount: paidNow,
-                items: saleFormData.items.map(item => ({
-                    ...item,
-                    quantity: parseFloat(item.quantity) || 0,
-                    unitPrice: parseFloat(item.unitPrice) || 0,
-                    totalPrice: (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0)
-                }))
+                saleType: allFree && saleFormData.saleType !== 'Credit'
+                    ? 'Complimentary'
+                    : saleFormData.saleType,
+                giftTo: hasFreeItems ? (saleFormData.giftTo || '').trim() : (saleFormData.giftTo || ''),
+                items: saleFormData.items.map(item => {
+                    const qty = parseFloat(item.quantity) || 0;
+                    const price = item.isFree ? 0 : (parseFloat(item.unitPrice) || 0);
+                    return {
+                        ...item,
+                        quantity: qty,
+                        unitPrice: price,
+                        totalPrice: qty * price,
+                        isFree: !!item.isFree
+                    };
+                })
             };
             if (!editingSale) {
                 const cust = customers.find(c => (c.id || c._id) === saleFormData.customer);
@@ -726,37 +780,40 @@ const Sales = () => {
         }
     };
 
-    const handleDeleteSale = async (id) => {
-        if (!window.confirm('Are you sure you want to delete this sale? This action cannot be undone.')) {
-            return;
-        }
+    const openDeleteSale = (sale) => {
+        setSaleToDelete(sale);
+        setShowDeleteSaleModal(true);
+        setOpenMenuId(null);
+    };
 
+    const handleConfirmDeleteSale = async () => {
+        if (!saleToDelete) return;
+        const id = saleToDelete.id || saleToDelete._id;
+
+        setShowDeleteSaleModal(false);
         setDeleting(id);
         try {
             await deleteSale(id);
             showSuccess('Sale deleted successfully!');
 
-            // Close any open modals that might be showing this sale
             if (selectedSale && (selectedSale.id === id || selectedSale._id === id)) {
                 setShowDetailsModal(false);
                 setShowPaymentModal(false);
                 setSelectedSale(null);
             }
 
-            // Refresh the data
             await fetchData();
 
-            // Reset to first page if current page becomes empty
             const [salesRes] = await Promise.all([getSales({ status: filterStatus })]);
             const updatedSales = salesRes.data;
-            const filteredSales = updatedSales.filter(sale => {
+            const nextFiltered = updatedSales.filter(sale => {
                 const matchesSearch = !searchTerm ||
                     sale.invoiceNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
                     sale.customer?.name?.toLowerCase().includes(searchTerm.toLowerCase());
                 return matchesSearch;
             });
 
-            const totalPagesAfterDelete = Math.ceil(filteredSales.length / itemsPerPage);
+            const totalPagesAfterDelete = Math.ceil(nextFiltered.length / itemsPerPage);
             if (currentPage > totalPagesAfterDelete && totalPagesAfterDelete > 0) {
                 setCurrentPage(totalPagesAfterDelete);
             }
@@ -765,6 +822,7 @@ const Sales = () => {
             showError(error.message || 'Error deleting sale. Please try again.');
         } finally {
             setDeleting(null);
+            setSaleToDelete(null);
         }
     };
 
@@ -1072,8 +1130,13 @@ const Sales = () => {
         receiptText += `\n*Items:*\n`;
 
         sale.items?.forEach((item, index) => {
-            receiptText += `${index + 1}. ${item.productName || 'N/A'} (${item.size || 'N/A'})\n`;
-            receiptText += `   Qty: ${item.quantity || 0} × Rs. ${(parseFloat(item.unitPrice) || 0).toLocaleString()} = Rs. ${(parseFloat(item.totalPrice) || 0).toLocaleString()}\n`;
+            const freeTag = item.isFree ? ' [FREE]' : '';
+            receiptText += `${index + 1}. ${item.productName || 'N/A'} (${item.size || 'N/A'})${freeTag}\n`;
+            if (item.isFree) {
+                receiptText += `   Qty: ${item.quantity || 0} × Free = Rs. 0\n`;
+            } else {
+                receiptText += `   Qty: ${item.quantity || 0} × Rs. ${(parseFloat(item.unitPrice) || 0).toLocaleString()} = Rs. ${(parseFloat(item.totalPrice) || 0).toLocaleString()}\n`;
+            }
         });
 
         receiptText += `\n*Total Amount:* Rs. ${(parseFloat(sale.totalAmount) || 0).toLocaleString()}\n`;
@@ -1081,6 +1144,10 @@ const Sales = () => {
 
         if ((parseFloat(sale.remainingAmount) || 0) > 0) {
             receiptText += `*Remaining:* Rs. ${(parseFloat(sale.remainingAmount) || 0).toLocaleString()}\n`;
+        }
+
+        if (sale.giftTo) {
+            receiptText += `\n*Gift / free to:* ${sale.giftTo}\n`;
         }
 
         if (sale.notes) {
@@ -1458,9 +1525,12 @@ const Sales = () => {
                     </div>
                 </div>
 
-                {loading ? (
-                    <div className="p-4 sm:p-6">
-                    <ListItemShimmer count={5} />
+                {loading || deleting ? (
+                    <div className="p-4 sm:p-6" role="status" aria-label={deleting ? 'Deleting sale' : 'Loading'}>
+                        <p className="text-xs font-medium text-ink-muted mb-3">
+                            {deleting ? 'Deleting sale…' : 'Loading sales…'}
+                        </p>
+                        <ListItemShimmer count={5} />
                     </div>
                 ) : filteredSales.length === 0 ? (
                     <div className="py-14 sm:py-20 px-4 sm:px-6 text-center">
@@ -1519,9 +1589,16 @@ const Sales = () => {
                                                     </p>
                                                 </div>
                                                     </button>
-                                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 ${statusBadgeClass(sale.paymentStatus)}`}>
+                                            <div className="flex flex-col items-end gap-1 shrink-0">
+                                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusBadgeClass(sale.paymentStatus)}`}>
                                                 {sale.paymentStatus || 'N/A'}
                                             </span>
+                                            {sale.items?.some((it) => it.isFree) && (
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-100 text-violet-800 border border-violet-200">
+                                                    Free / gift
+                                                </span>
+                                            )}
+                                            </div>
                                         </div>
 
                                         <div className="rounded-xl bg-neutral-50 border border-neutral-100 p-3 space-y-2.5">
@@ -1602,7 +1679,7 @@ const Sales = () => {
                                                             <FileText className="w-3.5 h-3.5" /> Send PDF
                                                         </button>
                                                         <div className="my-1 border-t border-neutral-100" />
-                                                        <button type="button" onClick={() => { handleDeleteSale(saleId); setOpenMenuId(null); }} className="w-full px-3 py-2.5 text-left text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-2">
+                                                        <button type="button" onClick={() => openDeleteSale(sale)} className="w-full px-3 py-2.5 text-left text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-2">
                                                             <Trash2 className="w-3.5 h-3.5" /> Delete sale
                                                         </button>
                                                     </div>
@@ -1688,9 +1765,16 @@ const Sales = () => {
                                                     </span>
                                                 </td>
                                                 <td className="py-4 px-4">
+                                                    <div className="flex flex-col items-start gap-1">
                                                     <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusBadgeClass(sale.paymentStatus)}`}>
                                                         {sale.paymentStatus || 'N/A'}
                                                     </span>
+                                                    {sale.items?.some((it) => it.isFree) && (
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-100 text-violet-800 border border-violet-200">
+                                                            Free / gift
+                                                        </span>
+                                                    )}
+                                                    </div>
                                                 </td>
                                                 <td className="py-4 px-4">
                                                     {sale.addedBy ? (
@@ -1730,7 +1814,7 @@ const Sales = () => {
                                                                         <FileText className="w-3.5 h-3.5" /> Send PDF
                                                                     </button>
                                                                     <div className="my-1 border-t border-neutral-100" />
-                                                                    <button type="button" onClick={() => { handleDeleteSale(saleId); setOpenMenuId(null); }} disabled={deleting === saleId} className="w-full px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-2 disabled:opacity-50">
+                                                                    <button type="button" onClick={() => openDeleteSale(sale)} disabled={!!deleting} className="w-full px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-2 disabled:opacity-50">
                                                                         <Trash2 className="w-3.5 h-3.5" /> Delete sale
                                                     </button>
                                                                 </div>
@@ -1918,13 +2002,14 @@ const Sales = () => {
                                             type="text"
                                                     inputMode="decimal"
                                             value={currentItem.unitPrice}
+                                                    disabled={!!currentItem.isFree}
                                             onChange={(e) => {
                                                 const value = e.target.value;
                                                 if (value === '' || /^\d*\.?\d*$/.test(value)) {
                                                     handleCurrentItemChange('unitPrice', value);
                                                 }
                                             }}
-                                                    className="w-full px-3 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm text-ink tabular-nums focus:bg-white focus:ring-2 focus:ring-neutral-900/10 outline-none"
+                                                    className="w-full px-3 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm text-ink tabular-nums focus:bg-white focus:ring-2 focus:ring-neutral-900/10 outline-none disabled:opacity-60"
                                                     placeholder="0"
                                         />
                                             </div>
@@ -1938,9 +2023,25 @@ const Sales = () => {
                                         </button>
                                     </div>
                                         </div>
-                                        {linePreview > 0 && (
+                                        <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={!!currentItem.isFree}
+                                                onChange={(e) => handleCurrentItemChange('isFree', e.target.checked)}
+                                                className="w-4 h-4 rounded border-neutral-300 text-ink focus:ring-neutral-900/20"
+                                            />
+                                            <span className="text-sm text-ink">
+                                                Free / gift
+                                                <span className="text-ink-muted font-normal"> — partner, friend, ghar (rate 0, stock cut)</span>
+                                            </span>
+                                        </label>
+                                        {(linePreview > 0 || currentItem.isFree) && (
                                             <p className="text-xs text-ink-muted tabular-nums">
-                                                Line total: <span className="font-semibold text-ink">{formatMoney(linePreview)}</span>
+                                                {currentItem.isFree ? (
+                                                    <>Line: <span className="font-semibold text-violet-700">Free / gift · Rs. 0</span></>
+                                                ) : (
+                                                    <>Line total: <span className="font-semibold text-ink">{formatMoney(linePreview)}</span></>
+                                                )}
                                             </p>
                                         )}
 
@@ -1960,8 +2061,17 @@ const Sales = () => {
                                                 </thead>
                                                         <tbody className="divide-y divide-neutral-50">
                                                     {saleFormData.items.map((item, index) => (
-                                                                <tr key={index}>
-                                                                    <td className="py-2.5 px-3 font-medium text-ink">{item.productName}</td>
+                                                                <tr key={index} className={item.isFree ? 'bg-violet-50/40' : ''}>
+                                                                    <td className="py-2.5 px-3 font-medium text-ink">
+                                                                        <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                                                            {item.productName}
+                                                                            {item.isFree && (
+                                                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-800 border border-violet-200">
+                                                                                    Free
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                    </td>
                                                                     <td className="py-2.5 px-3 text-ink-muted">{item.size}</td>
                                                                     <td className="py-2.5 px-3">
                                                                 <input
@@ -1978,6 +2088,9 @@ const Sales = () => {
                                                                 />
                                                             </td>
                                                                     <td className="py-2.5 px-3">
+                                                                {item.isFree ? (
+                                                                    <span className="text-xs font-semibold text-violet-700">Free</span>
+                                                                ) : (
                                                                 <input
                                                                     type="text"
                                                                             inputMode="decimal"
@@ -1990,9 +2103,10 @@ const Sales = () => {
                                                                     }}
                                                                             className="w-24 px-2 py-1.5 bg-neutral-50 border border-neutral-200 rounded-lg text-sm tabular-nums outline-none focus:ring-2 focus:ring-neutral-900/10"
                                                                 />
+                                                                )}
                                                             </td>
                                                                     <td className="py-2.5 px-3 text-right font-semibold tabular-nums text-ink">
-                                                                        {formatMoney(item.totalPrice || 0)}
+                                                                        {item.isFree ? 'Rs. 0' : formatMoney(item.totalPrice || 0)}
                                                             </td>
                                                                     <td className="py-2.5 px-3 text-right">
                                                                 <button
@@ -2021,6 +2135,25 @@ const Sales = () => {
                                                 No products yet — select product, size fills automatically
                                             </p>
                                         )}
+
+                                        {saleFormData.items.some((it) => it.isFree) && (
+                                            <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-3.5 py-3 space-y-2">
+                                                <label className="text-[11px] font-semibold text-violet-900 mb-0 block">
+                                                    Free / gift diya kisne liya? *
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={saleFormData.giftTo}
+                                                    onChange={(e) => setSaleFormData({ ...saleFormData, giftTo: e.target.value })}
+                                                    className="w-full px-3.5 py-2.5 bg-white border border-violet-200 rounded-xl text-sm text-ink focus:ring-2 focus:ring-violet-300/40 outline-none"
+                                                    placeholder="e.g. Partner Ahmed, friend Bilal, ghar — Amna"
+                                                    required
+                                                />
+                                                <p className="text-[11px] text-violet-800/80">
+                                                    Stock cut hoga · amount Rs. 0 · cost profit se subtract (gift loss)
+                                                </p>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 
@@ -2030,7 +2163,9 @@ const Sales = () => {
                                     <div>
                                             <h4 className="text-sm font-semibold text-ink">Payment</h4>
                                             <p className="text-xs text-ink-muted mt-0.5">
-                                                Max {formatMoney(saleItemsTotal)} · 0 to full bill
+                                                {saleItemsTotal === 0 && saleFormData.items.some((it) => it.isFree)
+                                                    ? 'All free / gift — bill Rs. 0'
+                                                    : `Max ${formatMoney(saleItemsTotal)} · 0 to full bill`}
                                             </p>
                                         </div>
                                         {saleItemsTotal > 0 && (
@@ -2082,6 +2217,7 @@ const Sales = () => {
                                         >
                                             <option value="Cash">Cash</option>
                                             <option value="Credit">Credit</option>
+                                            <option value="Complimentary">Complimentary (free / gift)</option>
                                         </select>
                                     </div>
                                 </div>
@@ -2190,9 +2326,15 @@ const Sales = () => {
                                             <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusBadgeClass(selectedSale.paymentStatus)}`}>
                                                 {selectedSale.paymentStatus || 'N/A'}
                                             </span>
+                                            {selectedSale.items?.some((it) => it.isFree) && (
+                                                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-violet-100 text-violet-800 border border-violet-200">
+                                                    Free / gift
+                                                </span>
+                                            )}
                                         </div>
                                         <p className="text-sm text-ink-muted mt-0.5 truncate">
                                             {selectedSale.invoiceNumber} · {customerName}
+                                            {selectedSale.giftTo ? ` · Gift to: ${selectedSale.giftTo}` : ''}
                                         </p>
                                     </div>
                                     <button
@@ -2287,6 +2429,12 @@ const Sales = () => {
                                             <p className="text-[11px] text-ink-muted">Type</p>
                                             <p className="font-medium text-ink mt-0.5">{selectedSale.saleType || 'Cash'}</p>
                                 </div>
+                                {selectedSale.giftTo && (
+                                    <div className="sm:col-span-2">
+                                        <p className="text-[11px] text-ink-muted">Gift / free given to</p>
+                                        <p className="font-semibold text-violet-800 mt-0.5">{selectedSale.giftTo}</p>
+                                    </div>
+                                )}
                             </div>
                                 </div>
 
@@ -2308,17 +2456,28 @@ const Sales = () => {
                                         </thead>
                                             <tbody className="divide-y divide-neutral-50">
                                                 {selectedSale.items?.map((item, index) => (
-                                                    <tr key={index}>
+                                                    <tr key={index} className={item.isFree ? 'bg-violet-50/40' : ''}>
                                                         <td className="py-3 px-4">
-                                                            <p className="font-medium text-ink">{item.productName}</p>
+                                                            <p className="font-medium text-ink inline-flex items-center gap-1.5 flex-wrap">
+                                                                {item.productName}
+                                                                {item.isFree && (
+                                                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-800 border border-violet-200">
+                                                                        Free
+                                                                    </span>
+                                                                )}
+                                                            </p>
                                                             <p className="text-[11px] text-ink-muted mt-0.5">
                                                                 {formatLineAddedToSale(item, selectedSale.saleDate)}
                                                             </p>
                                                         </td>
                                                         <td className="py-3 px-3 text-ink-muted">{item.size}</td>
                                                         <td className="py-3 px-3 text-right tabular-nums text-ink">{item.quantity}</td>
-                                                        <td className="py-3 px-3 text-right tabular-nums text-ink-muted">{formatMoney(item.unitPrice)}</td>
-                                                        <td className="py-3 px-4 text-right font-semibold tabular-nums text-ink">{formatMoney(item.totalPrice)}</td>
+                                                        <td className="py-3 px-3 text-right tabular-nums text-ink-muted">
+                                                            {item.isFree ? <span className="text-violet-700 font-semibold">Free</span> : formatMoney(item.unitPrice)}
+                                                        </td>
+                                                        <td className="py-3 px-4 text-right font-semibold tabular-nums text-ink">
+                                                            {item.isFree ? 'Rs. 0' : formatMoney(item.totalPrice)}
+                                                        </td>
                                                     </tr>
                                                 ))}
                                         </tbody>
@@ -2486,24 +2645,30 @@ const Sales = () => {
                                                             type="button"
                                                             disabled={saving}
                                                             onClick={async () => {
-                                                                if (window.confirm(`Fix payment history by adding missing amount of Rs. ${(paidAmount - totalFromPayments).toLocaleString()}?`)) {
-                                                                    try {
-                                                                        setSaving(true);
-                                                                        await updateSale(selectedSale.id || selectedSale._id, {
-                                                                            ...selectedSale,
-                                                                            paidAmount: selectedSale.paidAmount,
-                                                                            saleType: selectedSale.saleType || 'Cash'
-                                                                        });
-                                                                        showSuccess('Payment history fixed!');
-                                                                        fetchData();
-                                                                        const updatedSales = await getSales();
-                                                                        const updatedSale = updatedSales.data.find(s => (s.id || s._id) === (selectedSale.id || selectedSale._id));
-                                                                        if (updatedSale) setSelectedSale(updatedSale);
-                                                                    } catch (error) {
-                                                                        showError(error.message || 'Error fixing payment history');
-                                                                    } finally {
-                                                                        setSaving(false);
-                                                                    }
+                                                                const gap = paidAmount - totalFromPayments;
+                                                                const ok = await confirm({
+                                                                    title: 'Fix payment history?',
+                                                                    description: `Missing amount Rs. ${gap.toLocaleString()} history mein add hogi so totals match ho jayein.`,
+                                                                    confirmLabel: 'Fix history',
+                                                                    variant: 'warning'
+                                                                });
+                                                                if (!ok) return;
+                                                                try {
+                                                                    setSaving(true);
+                                                                    await updateSale(selectedSale.id || selectedSale._id, {
+                                                                        ...selectedSale,
+                                                                        paidAmount: selectedSale.paidAmount,
+                                                                        saleType: selectedSale.saleType || 'Cash'
+                                                                    });
+                                                                    showSuccess('Payment history fixed!');
+                                                                    fetchData();
+                                                                    const updatedSales = await getSales();
+                                                                    const updatedSale = updatedSales.data.find(s => (s.id || s._id) === (selectedSale.id || selectedSale._id));
+                                                                    if (updatedSale) setSelectedSale(updatedSale);
+                                                                } catch (error) {
+                                                                    showError(error.message || 'Error fixing payment history');
+                                                                } finally {
+                                                                    setSaving(false);
                                                                 }
                                                             }}
                                                             className="px-3.5 py-2 rounded-xl bg-amber-800 text-white text-xs font-semibold hover:bg-amber-900 disabled:opacity-50 shrink-0"
@@ -2923,6 +3088,85 @@ const Sales = () => {
                     </div>
                 );
             })()}
+
+            {/* Delete Sale Confirmation */}
+            {showDeleteSaleModal && saleToDelete && (
+                <div
+                    className="fixed inset-0 bg-ink/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-[60] p-0 sm:p-4"
+                    onClick={() => {
+                        if (deleting) return;
+                        setShowDeleteSaleModal(false);
+                        setSaleToDelete(null);
+                    }}
+                >
+                    <div
+                        className="bg-white rounded-t-2xl sm:rounded-2xl shadow-elevated max-w-md w-full border border-neutral-200/80"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="p-5 sm:p-6">
+                            <div className="flex items-start gap-4">
+                                <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center shrink-0">
+                                    <AlertTriangle className="w-6 h-6 text-rose-600" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <h3 className="text-lg font-bold text-ink tracking-tight">Delete this sale?</h3>
+                                    <p className="text-sm text-ink-muted mt-1.5">
+                                        Stock restore hoga. Ye action undo nahi hoga.
+                                    </p>
+                                    <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-3 text-sm space-y-1.5">
+                                        <p className="flex justify-between gap-3">
+                                            <span className="text-ink-muted">Invoice</span>
+                                            <span className="font-semibold text-ink tabular-nums truncate">
+                                                {saleToDelete.invoiceNumber || '—'}
+                                            </span>
+                                        </p>
+                                        <p className="flex justify-between gap-3">
+                                            <span className="text-ink-muted">Customer</span>
+                                            <span className="font-semibold text-ink truncate">
+                                                {formatDisplayName(saleToDelete.customer?.name || 'Walk-in')}
+                                            </span>
+                                        </p>
+                                        <p className="flex justify-between gap-3">
+                                            <span className="text-ink-muted">Amount</span>
+                                            <span className="font-semibold text-ink tabular-nums">
+                                                {formatMoney(saleToDelete.totalAmount)}
+                                            </span>
+                                        </p>
+                                        {saleToDelete.items?.some((it) => it.isFree) && (
+                                            <p className="flex justify-between gap-3">
+                                                <span className="text-ink-muted">Includes</span>
+                                                <span className="text-xs font-semibold text-violet-800">Free / gift lines</span>
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 mt-6">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowDeleteSaleModal(false);
+                                        setSaleToDelete(null);
+                                    }}
+                                    disabled={!!deleting}
+                                    className="min-h-[44px] px-4 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-ink hover:bg-neutral-50 disabled:opacity-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleConfirmDeleteSale}
+                                    disabled={!!deleting}
+                                    className="min-h-[44px] px-5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                                >
+                                    <Trash2 className="w-4 h-4" />
+                                    Delete sale
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Delete Payment Confirmation */}
             {showDeletePaymentModal && paymentToDelete && (

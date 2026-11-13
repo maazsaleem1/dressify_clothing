@@ -3,8 +3,10 @@ import { Star, CheckCircle, XCircle, Trash2, Filter, Search, Clock, User, Packag
 import { getReviews, updateReviewStatus, deleteReview } from '../services/api';
 import { showSuccess, showError } from '../utils/toast';
 import { ListItemShimmer } from '../components/Shimmer';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const Reviews = () => {
+  const confirm = useConfirm();
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('pending');
@@ -31,9 +33,13 @@ const Reviews = () => {
   };
 
   const handleApprove = async (reviewId) => {
-    if (!window.confirm('Are you sure you want to approve this review?')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Approve this review?',
+      description: 'It will become visible on the storefront.',
+      confirmLabel: 'Approve',
+      variant: 'default'
+    });
+    if (!ok) return;
 
     setUpdating(reviewId);
     try {
@@ -48,9 +54,13 @@ const Reviews = () => {
   };
 
   const handleReject = async (reviewId) => {
-    if (!window.confirm('Are you sure you want to reject this review?')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Reject this review?',
+      description: 'The review will be marked as rejected.',
+      confirmLabel: 'Reject',
+      variant: 'warning'
+    });
+    if (!ok) return;
 
     setUpdating(reviewId);
     try {
@@ -65,9 +75,13 @@ const Reviews = () => {
   };
 
   const handleDelete = async (reviewId) => {
-    if (!window.confirm('Are you sure you want to delete this review? This action cannot be undone.')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Delete this review?',
+      description: 'This cannot be undone.',
+      confirmLabel: 'Delete review',
+      variant: 'danger'
+    });
+    if (!ok) return;
 
     setDeleting(reviewId);
     try {
