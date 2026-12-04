@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Search, Filter, Edit2, Trash2, Package, AlertCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, DollarSign, X, Users, ClipboardList } from 'lucide-react';
-import { getInventory, getBrands, getCategories, createInventoryItem, updateInventoryItem, deleteInventoryItem, adjustInventoryStock, getSales, getOnlineSalesStats, getProductExpenses, createExpensesBatch, deleteExpense, getInvestors } from '../services/api';
+import { getInventory, getBrands, getCategories, createInventoryItem, updateInventoryItem, deleteInventoryItem, adjustInventoryStock, getSales, getProductExpenses, createExpensesBatch, deleteExpense, getInvestors } from '../services/api';
 import ImageUpload from '../components/ImageUpload';
 import { showSuccess, showError } from '../utils/toast';
 import { TableRowShimmer } from '../components/Shimmer';
@@ -23,7 +23,6 @@ const Inventory = () => {
   const [categories, setCategories] = useState([]);
   const [sales, setSales] = useState([]);
   const [investors, setInvestors] = useState([]);
-  const [onlineSales, setOnlineSales] = useState({}); // Store online sales per product
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -159,27 +158,6 @@ const Inventory = () => {
       setCategories(catsRes.data);
       setSales(salesRes.data);
       setInvestors(investorsRes.data || []);
-
-      // Fetch online sales stats and map to products
-      try {
-        const onlineSalesRes = await getOnlineSalesStats();
-        const productSalesMap = {};
-        onlineSalesRes.data.productSales?.forEach(product => {
-          // Create a key from product name and size to match inventory items
-          const key = `${product.productName}_${product.size}`;
-          if (!productSalesMap[key]) {
-            productSalesMap[key] = {
-              totalQuantity: 0,
-              totalRevenue: 0
-            };
-          }
-          productSalesMap[key].totalQuantity += product.totalQuantity;
-          productSalesMap[key].totalRevenue += product.totalRevenue;
-        });
-        setOnlineSales(productSalesMap);
-      } catch (error) {
-        // Error fetching online sales - continue without it
-      }
     } catch (error) {
       // Error fetching data
     } finally {
@@ -338,9 +316,9 @@ const Inventory = () => {
   };
 
   /**
-   * Capital-first: Paid − (initial stock × cost).
-   * writtenOffQty (missing/damage) stays in capital so reducing stock doesn't fake profit.
-   * Missing loss = writtenOff × cost (capital not recoverable via sales).
+   * Capital-first on recoverable stock only: Paid − ((onHand + sold) × cost).
+   * Written-off / missing pieces are sunk loss — NOT in capital-left (cannot recover via sales).
+   * Lifetime actual cost still = (onHand + sold + writtenOff) × cost for history display.
    */
   const getProductRealizedProfit = (inventoryItem, onlineData = null) => {
     const itemId = inventoryItem?.id || inventoryItem?._id;
@@ -354,11 +332,12 @@ const Inventory = () => {
     );
     const writtenOffQty = parseFloat(inventoryItem?.writtenOffQty) || 0;
     const soldQtyAll = pay.soldQty + onlineQty;
-    // Include written-off so capital does not shrink when stock is adjusted down
-    const initialQty = currentQty + soldQtyAll + writtenOffQty;
+    const lifetimeQty = currentQty + soldQtyAll + writtenOffQty;
     const soldCost = soldQtyAll * costPerUnit;
     const missingLoss = writtenOffQty * costPerUnit;
-    const stockCapital = initialQty * costPerUnit;
+    // Recoverable capital: still in warehouse + sold (write-offs excluded)
+    const stockCapital = (currentQty + soldQtyAll) * costPerUnit;
+    const lifetimeCapital = lifetimeQty * costPerUnit;
     const paidTotal = pay.paidAmount + onlineRevenue;
     const realizedProfit = paidTotal - stockCapital;
     const capitalLeft = Math.max(0, stockCapital - paidTotal);
@@ -370,9 +349,10 @@ const Inventory = () => {
       soldQtyAll,
       writtenOffQty: Math.round(writtenOffQty),
       missingLoss: Math.round(missingLoss),
-      initialQty: Math.round(initialQty),
+      initialQty: Math.round(lifetimeQty),
       soldCost: Math.round(soldCost),
       stockCapital: Math.round(stockCapital),
+      lifetimeCapital: Math.round(lifetimeCapital),
       paidTotal: Math.round(paidTotal),
       realizedProfit: Math.round(realizedProfit),
       capitalLeft: Math.round(capitalLeft),
@@ -1485,9 +1465,7 @@ const Inventory = () => {
                           {/* Revenue - Enhanced */}
                           {(() => {
                             const totalEarned = calculateTotalEarned(itemId);
-                            const productKey = `${item.productName}_${item.sizes?.[0]?.size || 'N/A'}`;
-                            const onlineData = onlineSales[productKey];
-                            const totalRevenue = parseFloat(totalEarned || 0) + parseFloat(onlineData?.totalRevenue || 0);
+                            const totalRevenue = parseFloat(totalEarned || 0);
 
                             return (
                               <div className="pt-3 border-t border-gray-200 mt-3">
@@ -1495,7 +1473,7 @@ const Inventory = () => {
                                 <div className="space-y-3">
                                   <div className="bg-green-50 p-3 rounded-lg border border-green-200">
                                     <div className="flex items-center justify-between">
-                                      <span className="text-sm text-gray-700 font-medium">Offline Sales:</span>
+                                      <span className="text-sm text-gray-700 font-medium">Sales:</span>
                                       <div className="text-right">
                                         <div className="text-base sm:text-lg font-bold text-green-700 break-words" style={{ minHeight: '24px' }}>
                                           Rs. {(isNaN(totalEarned) ? 0 : parseFloat(totalEarned || 0)).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
@@ -1508,21 +1486,6 @@ const Inventory = () => {
                                       </div>
                                     </div>
                                   </div>
-                                  {onlineData && onlineData.totalRevenue > 0 ? (
-                                    <div className="bg-blue-50 p-3 rounded-lg border border-blue-200">
-                                      <div className="flex items-center justify-between">
-                                        <span className="text-sm text-gray-700 font-medium">Online Sales:</span>
-                                        <div className="text-right">
-                                          <div className="text-base sm:text-lg font-bold text-blue-700 break-words">
-                                            Rs. {parseFloat(onlineData.totalRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
-                                          </div>
-                                          <div className="text-xs text-gray-600 mt-1">
-                                            ({onlineData.totalQuantity} units)
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  ) : null}
                                   <div className="bg-gradient-to-r from-green-100 to-green-50 p-4 rounded-lg border-2 border-green-300">
                                     <div className="flex items-center justify-between">
                                       <span className="text-sm sm:text-base font-bold text-gray-800">Total Revenue:</span>
@@ -1538,9 +1501,7 @@ const Inventory = () => {
 
                           {/* Realized — Paid − stock capital (pehle capital, phir profit) */}
                           {(() => {
-                            const productKey = `${item.productName}_${item.sizes?.[0]?.size || 'N/A'}`;
-                            const onlineData = onlineSales[productKey];
-                            const rp = getProductRealizedProfit(item, onlineData);
+                            const rp = getProductRealizedProfit(item);
                             const inProfit = rp.profitAfterCapital > 0;
                             const capitalPending = rp.capitalLeft > 0;
                             const showAmount = inProfit ? rp.profitAfterCapital : rp.capitalLeft;
@@ -1554,14 +1515,14 @@ const Inventory = () => {
                                       {inProfit ? 'Profit:' : capitalPending ? 'Capital left:' : 'Break Even:'}
                                     </span>
                                     <span className={`text-lg sm:text-xl font-bold break-words ${inProfit ? 'text-green-700' : capitalPending ? 'text-amber-800' : 'text-gray-500'}`} style={{ minHeight: '28px' }}>
-                                      {capitalPending ? '−' : inProfit ? '+' : ''}Rs. {(isNaN(showAmount) ? 0 : parseFloat(showAmount || 0)).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                                      {inProfit ? '+' : ''}Rs. {(isNaN(showAmount) ? 0 : parseFloat(showAmount || 0)).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                                     </span>
                                   </div>
                                   <div className="mt-2 text-xs text-gray-600 space-y-0.5">
-                                    <div>Paid Rs. {rp.paidTotal.toLocaleString('en-IN')} − Stock capital Rs. {rp.stockCapital.toLocaleString('en-IN')}</div>
+                                    <div>Paid Rs. {rp.paidTotal.toLocaleString('en-IN')} − Recoverable capital Rs. {rp.stockCapital.toLocaleString('en-IN')} (on hand + sold)</div>
                                     {rp.writtenOffQty > 0 && (
                                       <div className="text-rose-700">
-                                        Missing/write-off {rp.writtenOffQty} pcs · loss Rs. {rp.missingLoss.toLocaleString('en-IN')}
+                                        Write-off {rp.writtenOffQty} pcs · sunk loss Rs. {rp.missingLoss.toLocaleString('en-IN')} (capital left mein nahi)
                                       </div>
                                     )}
                                     {capitalPending && (
@@ -1619,9 +1580,7 @@ const Inventory = () => {
                       (sellingPrice > onlinePrice && onlinePrice > 0);
                     const isNewBadge = item.tag === 'new' || item.status === 'new' || item.isNew || item.new;
                     const pay = getProductSalePaymentStats(itemId);
-                    const productKey = `${item.productName}_${item.sizes?.[0]?.size || 'N/A'}`;
-                    const onlineData = onlineSales[productKey];
-                    const rp = getProductRealizedProfit(item, onlineData);
+                    const rp = getProductRealizedProfit(item);
                     const inProfit = rp.profitAfterCapital > 0;
                     const capitalPending = rp.capitalLeft > 0;
                     const showAmount = inProfit ? rp.profitAfterCapital : rp.capitalLeft;
@@ -1797,7 +1756,7 @@ const Inventory = () => {
                           <p className={`text-base font-bold tabular-nums ${
                             inProfit ? 'text-emerald-700' : capitalPending ? 'text-amber-800' : 'text-ink-muted'
                           }`}>
-                            {capitalPending ? '−' : inProfit ? '+' : ''}
+                            {inProfit ? '+' : ''}
                             Rs. {(isNaN(showAmount) ? 0 : parseFloat(showAmount || 0)).toLocaleString('en-IN')}
                           </p>
                           <p className={`text-[11px] font-medium mt-1 ${
@@ -1805,6 +1764,11 @@ const Inventory = () => {
                           }`}>
                             {inProfit ? 'Profit' : capitalPending ? 'Capital left' : 'Break even'}
                           </p>
+                          {rp.writtenOffQty > 0 && (
+                            <p className="text-[10px] text-rose-700 mt-1 tabular-nums">
+                              Write-off loss Rs. {rp.missingLoss.toLocaleString('en-IN')}
+                            </p>
+                          )}
                         </td>
 
                         {/* Actions */}
@@ -2936,9 +2900,7 @@ const Inventory = () => {
         const itemId = detailItem.id || detailItem._id;
         const buyers = getProductBuyerDetails(itemId);
         const pay = getProductSalePaymentStats(itemId);
-        const productKey = `${detailItem.productName}_${detailItem.sizes?.[0]?.size || 'N/A'}`;
-        const onlineData = onlineSales[productKey];
-        const rp = getProductRealizedProfit(detailItem, onlineData);
+        const rp = getProductRealizedProfit(detailItem);
         const fmt = (n) => `Rs. ${Math.round(Math.abs(parseFloat(n) || 0)).toLocaleString()}`;
         const paymentStatus =
           pay.soldQty <= 0
@@ -3046,7 +3008,7 @@ const Inventory = () => {
                         {rp.profitAfterCapital > 0 ? 'Realized profit' : rp.capitalLeft > 0 ? 'Capital left' : 'Realized'}
                       </p>
                       <p className={`text-xl font-bold tabular-nums tracking-tight mt-0.5 ${rp.profitAfterCapital > 0 ? 'text-emerald-700' : rp.capitalLeft > 0 ? 'text-amber-800' : 'text-ink-muted'}`}>
-                        {rp.profitAfterCapital > 0 ? '+' : rp.capitalLeft > 0 ? '−' : ''}{fmt(rp.profitAfterCapital > 0 ? rp.profitAfterCapital : rp.capitalLeft)}
+                        {rp.profitAfterCapital > 0 ? '+' : ''}{fmt(rp.profitAfterCapital > 0 ? rp.profitAfterCapital : rp.capitalLeft)}
                       </p>
                     </div>
                   </div>
@@ -3057,7 +3019,7 @@ const Inventory = () => {
                     />
                   </div>
                   <p className="text-xs text-ink-muted">
-                    Paid {fmt(rp.paidTotal)} − stock capital {fmt(rp.stockCapital)}
+                    Paid {fmt(rp.paidTotal)} − recoverable capital {fmt(rp.stockCapital)} (on hand + sold)
                     {rp.capitalLeft > 0
                       ? ' · Pehle capital recover, phir profit'
                       : pay.remainingAmount > 0
@@ -3068,7 +3030,7 @@ const Inventory = () => {
                   </p>
                   {rp.writtenOffQty > 0 && (
                     <p className="text-xs text-rose-700 font-medium">
-                      Write-off {rp.writtenOffQty} pcs · loss {fmt(rp.missingLoss)} (in capital, not sale)
+                      Write-off {rp.writtenOffQty} pcs · sunk loss {fmt(rp.missingLoss)} — capital left mein shamil nahi
                     </p>
                   )}
                 </div>

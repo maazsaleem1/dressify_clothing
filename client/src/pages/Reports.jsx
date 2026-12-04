@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Calendar, TrendingUp, DollarSign, Package, TrendingDown, ArrowUp, ArrowDown, CreditCard, AlertCircle, Receipt, X, ChevronDown, ChevronUp, ChevronRight, Search, Users } from 'lucide-react';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { getSalesStats, getInventoryStats, getDashboardStats, getMonthlyProfitLoss, getSales, getInventory, getOnlineSalesStats, getCustomers, getPayments, getExpenses } from '../services/api';
+import { getSalesStats, getInventoryStats, getDashboardStats, getMonthlyProfitLoss, getSales, getInventory, getCustomers, getPayments, getExpenses } from '../services/api';
 import { showInfo, showSuccess, showError } from '../utils/toast';
 import { downloadAccountantReport, findEarliestActivityDate } from '../utils/accountantReport';
 import { ReportsPageShimmer, Shimmer, ListItemShimmer } from '../components/Shimmer';
@@ -287,24 +287,6 @@ const Reports = () => {
 
       setStockDetails(stockDetailsData);
 
-      // Get online sales stats
-      let onlineSalesMap = {};
-      try {
-        const onlineSalesRes = await getOnlineSalesStats();
-        if (onlineSalesRes.data?.productSales) {
-          onlineSalesRes.data.productSales.forEach(product => {
-            const key = `${product.productName}_${product.size || 'N/A'}`;
-            if (!onlineSalesMap[key]) {
-              onlineSalesMap[key] = { totalRevenue: 0, totalQuantity: 0 };
-            }
-            onlineSalesMap[key].totalRevenue += product.totalRevenue || 0;
-            onlineSalesMap[key].totalQuantity += product.totalQuantity || 0;
-          });
-        }
-      } catch (error) {
-        // Online sales not available, continue without it
-      }
-
       let totalBilled = 0;
       let totalPaidReceived = 0;
       let totalRemainingDue = 0;
@@ -432,21 +414,6 @@ const Reports = () => {
             entry.customersRemaining[key].paidAmount += linePaid;
           }
         });
-      });
-
-      // Online revenue treated as fully paid (already received)
-      inventory.forEach(item => {
-        const productKey = `${item.productName}_${item.sizes?.[0]?.size || 'N/A'}`;
-        const onlineData = onlineSalesMap[productKey];
-
-        if (onlineData && onlineData.totalRevenue > 0) {
-          const entry = ensureProductEntry(item);
-          entry.onlineRevenue += onlineData.totalRevenue;
-          entry.paidAmount += onlineData.totalRevenue;
-          entry.soldQty += parseFloat(onlineData.totalQuantity) || 0;
-          totalBilled += onlineData.totalRevenue;
-          totalPaidReceived += onlineData.totalRevenue;
-        }
       });
 
       // Include write-off products even if never sold (so missing loss is counted)

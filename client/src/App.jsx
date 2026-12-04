@@ -14,10 +14,7 @@ import Sales from './pages/Sales';
 import Production from './pages/Production';
 import Reports from './pages/Reports';
 import Expenses from './pages/Expenses';
-import Slider from './pages/Slider';
-import Orders from './pages/Orders';
 import Investors from './pages/Investors';
-import Reviews from './pages/Reviews';
 
 function App() {
   return (
@@ -83,9 +80,6 @@ function App() {
           <Route path="/production" element={<Production />} />
                     <Route path="/expenses" element={<Expenses />} />
           <Route path="/reports" element={<Reports />} />
-                    <Route path="/slider" element={<Slider />} />
-                    <Route path="/orders" element={<Orders />} />
-                    <Route path="/reviews" element={<Reviews />} />
                     <Route path="/investors" element={<Investors />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

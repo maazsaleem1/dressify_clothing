@@ -10,9 +10,6 @@ import {
   FileText,
   Menu,
   X,
-  Image as ImageIcon,
-  ShoppingBag,
-  Star,
   Landmark,
   LogOut,
   Receipt,
@@ -43,8 +40,7 @@ const navGroups = [
     label: 'Commerce',
     items: [
       { path: '/customers', icon: Users, label: 'Customers' },
-      { path: '/sales', icon: ShoppingCart, label: 'Sales & credit' },
-      { path: '/orders', icon: ShoppingBag, label: 'Orders' }
+      { path: '/sales', icon: ShoppingCart, label: 'Sales & credit' }
     ]
   },
   {
@@ -53,13 +49,6 @@ const navGroups = [
       { path: '/production', icon: Factory, label: 'Production' },
       { path: '/expenses', icon: Receipt, label: 'Daily expenses' },
       { path: '/investors', icon: Landmark, label: 'Investors' }
-    ]
-  },
-  {
-    label: 'Storefront',
-    items: [
-      { path: '/slider', icon: ImageIcon, label: 'Homepage slider' },
-      { path: '/reviews', icon: Star, label: 'Reviews' }
     ]
   }
 ];

@@ -5,15 +5,13 @@ import {
   TrendingUp,
   AlertTriangle,
   Users,
-  ShoppingCart,
   Factory,
   ArrowUp,
   ArrowDown,
   Activity
 } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { getDashboardStats, getOnlineSalesStats } from '../services/api';
-import HomepageSlider from '../components/HomepageSlider';
+import { getDashboardStats } from '../services/api';
 import { StatCardShimmer, CardShimmer } from '../components/Shimmer';
 
 const CHART_COLORS = ['#0a0a0a', '#404040', '#737373', '#a3a3a3', '#d4d4d4'];
@@ -28,7 +26,6 @@ const tooltipStyle = {
 
 const Dashboard = () => {
   const [stats, setStats] = useState(null);
-  const [onlineSalesStats, setOnlineSalesStats] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -37,12 +34,8 @@ const Dashboard = () => {
 
   const fetchStats = async () => {
     try {
-      const [dashboardRes, onlineSalesRes] = await Promise.all([
-        getDashboardStats(),
-        getOnlineSalesStats()
-      ]);
+      const dashboardRes = await getDashboardStats();
       setStats(dashboardRes.data);
-      setOnlineSalesStats(onlineSalesRes.data);
     } catch (error) {
       // silent
     } finally {
@@ -66,19 +59,13 @@ const Dashboard = () => {
     );
   }
 
-  const hasProducts = stats?.inventory?.totalProducts > 0;
-
   const statCards = [
     { title: 'Total Stock', value: stats?.inventory?.totalStock || 0, icon: Package, change: 'units in warehouse', positive: true },
     { title: 'Total Sales', value: `Rs. ${(stats?.sales?.totalSales || 0).toLocaleString()}`, icon: DollarSign, change: 'lifetime revenue', positive: true },
     { title: 'Outstanding Credit', value: `Rs. ${(stats?.sales?.totalCredit || 0).toLocaleString()}`, icon: TrendingUp, change: 'pending collection', positive: false },
     { title: 'Low Stock Items', value: stats?.inventory?.lowStockItems?.length || 0, icon: AlertTriangle, change: 'need attention', positive: false },
     { title: 'Total Customers', value: stats?.customers?.total || 0, icon: Users, change: 'registered', positive: true },
-    { title: 'In Production', value: stats?.production?.inProcess || 0, icon: Factory, change: 'active batches', positive: true },
-    ...(hasProducts ? [
-      { title: 'Online Revenue', value: `Rs. ${(onlineSalesStats?.totalRevenue || 0).toLocaleString()}`, icon: DollarSign, change: `${onlineSalesStats?.deliveredOrders || 0} delivered`, positive: true },
-      { title: 'Online Orders', value: onlineSalesStats?.totalOrders || 0, icon: ShoppingCart, change: `${onlineSalesStats?.pendingOrders || 0} pending`, positive: true }
-    ] : [])
+    { title: 'In Production', value: stats?.production?.inProcess || 0, icon: Factory, change: 'active batches', positive: true }
   ];
 
   const salesData = stats?.salesByDate?.map(item => ({
@@ -129,8 +116,6 @@ const Dashboard = () => {
           </div>
         </div>
       </div>
-
-      <HomepageSlider />
 
       {/* Stats grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
@@ -269,56 +254,6 @@ const Dashboard = () => {
           </div>
         </div>
       </div>
-
-      {/* Online sales */}
-      {hasProducts && onlineSalesStats && onlineSalesStats.totalOrders > 0 && (
-        <div className="card">
-          <div className="mb-6">
-            <h3 className="text-lg font-bold text-ink tracking-tight">Online Sales</h3>
-            <p className="text-xs text-neutral-400 mt-0.5">E-commerce performance</p>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-            {[
-              { label: 'Revenue', value: `Rs. ${onlineSalesStats.totalRevenue.toLocaleString()}`, sub: `${onlineSalesStats.deliveredOrders} delivered` },
-              { label: 'Orders', value: onlineSalesStats.totalOrders, sub: `${onlineSalesStats.pendingOrders} pending` },
-              { label: 'Units Sold', value: onlineSalesStats.totalUnitsSold, sub: 'online channel' },
-              { label: 'Avg. Order', value: `Rs. ${Math.round(onlineSalesStats.averageOrderValue).toLocaleString()}`, sub: 'per order' },
-            ].map((item, i) => (
-              <div key={i} className="p-4 rounded-xl border border-neutral-200 bg-neutral-50">
-                <p className="text-[10px] uppercase tracking-wider text-neutral-400 font-semibold">{item.label}</p>
-                <p className="text-xl font-bold text-ink mt-1 break-words">{item.value}</p>
-                <p className="text-xs text-neutral-500 mt-1">{item.sub}</p>
-              </div>
-            ))}
-          </div>
-          {onlineSalesStats.productSales?.length > 0 && (
-            <div className="overflow-x-auto rounded-xl border border-neutral-200">
-              <table className="w-full text-sm">
-                <thead className="bg-neutral-50 border-b border-neutral-200">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Product</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Size</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Qty</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Price</th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Revenue</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-100">
-                  {onlineSalesStats.productSales.slice(0, 10).map((product, index) => (
-                    <tr key={index} className="hover:bg-neutral-50 transition-colors">
-                      <td className="px-4 py-3 font-medium text-ink">{product.productName}</td>
-                      <td className="px-4 py-3 text-neutral-500">{product.size}</td>
-                      <td className="px-4 py-3 font-semibold">{product.totalQuantity}</td>
-                      <td className="px-4 py-3 text-neutral-500">Rs. {product.unitPrice.toLocaleString()}</td>
-                      <td className="px-4 py-3 font-bold">Rs. {product.totalRevenue.toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Summary strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
